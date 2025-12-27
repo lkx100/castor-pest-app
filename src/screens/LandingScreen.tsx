@@ -28,7 +28,7 @@ const LandingScreen: React.FC<LandingScreenProps> = ({navigation}) => {
         </Text>
         <Text style={styles.description}>
           This app is in development phase!{'\n\n'}
-          It classifies Castor Pest into 3 classes, Semilooper, Spodoptera & Healthy Leaf. Behind the scene, we have a Fusion model (ResNet + Swin architecture) that is predicting the image. This app will provide you details like, Classification with confidence, inference time & raw predictions (for dev purpose).
+          It classifies Castor Pest into 3 classes, Semilooper, Spodoptera & Healthy Leaf. Behind the scene, we have a 3 different models: ResNet-Swin(fusion), Yolo-ViT(fusion) and EfficientNetV2_S model, which is predicting each image. This app will provide you details like, Classification with confidence, inference time & raw predictions (for dev purpose).
         </Text>
       </View>
       <TouchableOpacity style={styles.button} onPress={handleGetStarted}>

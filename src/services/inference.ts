@@ -18,6 +18,36 @@ const CLASS_LABELS: {[key: number]: string} = {
   2: 'Spodoptera',
 };
 
+/* ================= MODEL REGISTRY ================= */
+
+export interface ModelConfig {
+  id: string;
+  filename: string;
+  label: string;
+}
+
+export const MODEL_REGISTRY: ModelConfig[] = [
+  {id: 'yolovit', filename: 'YoloViT.onnx', label: 'Yolo-ViT'},
+  {id: 'fusion', filename: 'fusion.onnx', label: 'ResNet-Swin'},
+  {id: 'efficientnetV2', filename: 'EfficientNetV2_S.onnx', label: 'EfficientNetV2-S'},
+];
+
+export const DEFAULT_MODEL_ID = MODEL_REGISTRY[0].id;
+
+export function getAvailableModels(): ModelConfig[] {
+  return MODEL_REGISTRY;
+}
+
+function getModelConfig(modelId: string): ModelConfig {
+  const config = MODEL_REGISTRY.find(m => m.id === modelId);
+  if (!config) {
+    throw new Error(`Unknown model ID: ${modelId}`);
+  }
+  return config;
+}
+
+/* =================================================== */
+
 const DEBUG = true;
 const log = (...a: unknown[]) => DEBUG && console.log('[Inference]', ...a);
 
@@ -25,37 +55,72 @@ const log = (...a: unknown[]) => DEBUG && console.log('[Inference]', ...a);
 
 let session: InferenceSession | null = null;
 let cachedModelPath: string | null = null;
+let currentModelId: string | null = null;
 
 /* ---------- Model loading ---------- */
 
-async function resolveModelPath(): Promise<string> {
-  if (cachedModelPath && await RNFS.exists(cachedModelPath)) {
+async function resolveModelPath(modelId: string): Promise<string> {
+  const config = getModelConfig(modelId);
+  const modelName = config.filename;
+
+  // If same model is already cached, return it
+  if (cachedModelPath && currentModelId === modelId && await RNFS.exists(cachedModelPath)) {
     return cachedModelPath;
   }
-
-  const modelName = 'fusion.onnx';
 
   if (Platform.OS === 'android') {
     const dst = `${RNFS.CachesDirectoryPath}/${modelName}`;
     if (!(await RNFS.exists(dst))) {
-      log('Copying model to cache...');
-      await RNFS.copyFileAssets(modelName, dst);
+      log('Copying model to cache...', modelName);
+      try {
+        await RNFS.copyFileAssets(modelName, dst);
+      } catch (copyError) {
+        throw new Error(
+          `Model file "${modelName}" not found in app assets. ` +
+          `Please ensure the file exists in android/app/src/main/assets/`
+        );
+      }
+    }
+    // Verify the copy succeeded
+    if (!(await RNFS.exists(dst))) {
+      throw new Error(
+        `Failed to copy model "${modelName}" to cache. ` +
+        `The file may not exist in android/app/src/main/assets/`
+      );
     }
     cachedModelPath = dst;
     return dst;
   }
 
-  cachedModelPath = `${RNFS.MainBundlePath}/${modelName}`;
+  // iOS
+  const iosPath = `${RNFS.MainBundlePath}/${modelName}`;
+  if (!(await RNFS.exists(iosPath))) {
+    throw new Error(
+      `Model file "${modelName}" not found in app bundle. ` +
+      `Please ensure the file is added to the Xcode project.`
+    );
+  }
+  cachedModelPath = iosPath;
   return cachedModelPath;
 }
 
-async function loadModel(): Promise<InferenceSession> {
-  if (session) return session;
+async function loadModel(modelId: string): Promise<InferenceSession> {
+  // If same model is already loaded, return existing session
+  if (session && currentModelId === modelId) {
+    return session;
+  }
 
-  const path = await resolveModelPath();
+  // Release previous model if switching
+  if (session && currentModelId !== modelId) {
+    log('Switching model from', currentModelId, 'to', modelId);
+    releaseModel();
+  }
+
+  const path = await resolveModelPath(modelId);
   log('Loading model:', path);
 
   session = await InferenceSession.create(path);
+  currentModelId = modelId;
   log('Inputs:', session.inputNames);
   log('Outputs:', session.outputNames);
 
@@ -122,10 +187,10 @@ function softmax(logits: Float32Array): number[] {
 
 /* ---------- Public API ---------- */
 
-export async function runInference(imageUri: string) {
+export async function runInference(imageUri: string, modelId: string = DEFAULT_MODEL_ID) {
   const totalStart = Date.now();
 
-  const model = await loadModel();
+  const model = await loadModel(modelId);
 
   /* ---- Preprocessing ---- */
   const preprocessStart = Date.now();
@@ -183,6 +248,11 @@ export async function runInference(imageUri: string) {
   };
 }
 
-export function unloadModel() {
+export function releaseModel() {
   session = null;
+  currentModelId = null;
+  cachedModelPath = null;
 }
+
+// Alias for backward compatibility
+export const unloadModel = releaseModel;

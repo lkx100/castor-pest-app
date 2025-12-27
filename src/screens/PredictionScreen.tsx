@@ -10,8 +10,14 @@ import {
   Alert,
   ScrollView,
 } from 'react-native';
+import {Dropdown} from 'react-native-element-dropdown';
 import {launchCamera, launchImageLibrary} from 'react-native-image-picker';
-import {runInference} from '../services/inference';
+import {
+  runInference,
+  getAvailableModels,
+  ModelConfig,
+  DEFAULT_MODEL_ID,
+} from '../services/inference';
 
 // Define PredictionResult type locally (matches runInference return type)
 interface PredictionResult {
@@ -30,7 +36,12 @@ interface PredictionResult {
 const PredictionScreen: React.FC = () => {
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isModelLoading, setIsModelLoading] = useState(false);
   const [prediction, setPrediction] = useState<PredictionResult | null>(null);
+  const [selectedModel, setSelectedModel] = useState<string>(DEFAULT_MODEL_ID);
+  const [error, setError] = useState<string | null>(null);
+
+  const models = getAvailableModels();
 
   const handleSelectImage = async (source: 'camera' | 'gallery') => {
     const options = {
@@ -58,6 +69,7 @@ const PredictionScreen: React.FC = () => {
         const uri = result.assets[0].uri;
         setImageUri(uri);
         setPrediction(null);
+        setError(null);
         await performInference(uri);
       }
     } catch (error) {
@@ -68,17 +80,19 @@ const PredictionScreen: React.FC = () => {
 
   const performInference = async (uri: string) => {
     setIsLoading(true);
+    setIsModelLoading(true);
+    setError(null);
     try {
-      const result = await runInference(uri);
+      const result = await runInference(uri, selectedModel);
       setPrediction(result);
-    } catch (error) {
-      console.error('Inference error:', error);
-      Alert.alert(
-        'Inference Error',
-        error instanceof Error ? error.message : 'Failed to run inference',
-      );
+    } catch (err) {
+      console.error('Inference error:', err);
+      const errorMessage = err instanceof Error ? err.message : 'Failed to run inference';
+      setError(errorMessage);
+      Alert.alert('Inference Error', errorMessage);
     } finally {
       setIsLoading(false);
+      setIsModelLoading(false);
     }
   };
 
@@ -101,6 +115,34 @@ const PredictionScreen: React.FC = () => {
       
       <Text style={styles.title}>Image Classification</Text>
       <Text style={styles.subtitle}>Select an image to classify</Text>
+
+      <View style={styles.dropdownContainer}>
+        <Text style={styles.dropdownLabel}>Model</Text>
+        <Dropdown
+          style={[
+            styles.dropdown,
+            isLoading && styles.dropdownDisabled,
+          ]}
+          containerStyle={styles.dropdownListContainer}
+          placeholderStyle={styles.dropdownText}
+          selectedTextStyle={styles.dropdownText}
+          itemTextStyle={styles.dropdownItemText}
+          activeColor="#3d3d5c"
+          data={models}
+          labelField="label"
+          valueField="id"
+          placeholder="Select model"
+          value={selectedModel}
+          onChange={(item: ModelConfig) => setSelectedModel(item.id)}
+          disable={isLoading}
+        />
+      </View>
+
+      {error && (
+        <View style={styles.errorContainer}>
+          <Text style={styles.errorText}>⚠️ {error}</Text>
+        </View>
+      )}
 
       <View style={styles.buttonContainer}>
         <TouchableOpacity
@@ -126,7 +168,9 @@ const PredictionScreen: React.FC = () => {
       {isLoading && (
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color="#4a90d9" />
-          <Text style={styles.loadingText}>Running inference...</Text>
+          <Text style={styles.loadingText}>
+            {isModelLoading ? 'Loading model...' : 'Running inference...'}
+          </Text>
         </View>
       )}
 
@@ -214,7 +258,52 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#a0a0a0',
     textAlign: 'center',
-    marginBottom: 30,
+    marginBottom: 20,
+  },
+  dropdownContainer: {
+    marginBottom: 20,
+  },
+  dropdownLabel: {
+    fontSize: 14,
+    color: '#a0a0a0',
+    marginBottom: 8,
+  },
+  dropdown: {
+    backgroundColor: '#2d2d44',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#4a90d9',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  dropdownDisabled: {
+    opacity: 0.5,
+  },
+  dropdownListContainer: {
+    backgroundColor: '#2d2d44',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#4a90d9',
+  },
+  dropdownText: {
+    color: '#ffffff',
+    fontSize: 16,
+  },
+  dropdownItemText: {
+    color: '#ffffff',
+    fontSize: 16,
+  },
+  errorContainer: {
+    backgroundColor: 'rgba(244, 67, 54, 0.1)',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#f44336',
+    padding: 12,
+    marginBottom: 16,
+  },
+  errorText: {
+    color: '#f44336',
+    fontSize: 14,
   },
   buttonContainer: {
     flexDirection: 'row',
